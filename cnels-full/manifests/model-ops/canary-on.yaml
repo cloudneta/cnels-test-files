@@ -1,0 +1,24 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: vllm-canary}
+spec:
+  replicas: 1
+  progressDeadlineSeconds: 1800
+  strategy: {type: Recreate}
+  selector: {matchLabels: {app: vllm-canary}}
+  template:
+    metadata: {labels: {app: vllm-canary}}
+    spec:
+      nodeSelector: {karpenter.sh/nodepool: cnels-gpu}
+      tolerations:
+      - {key: nvidia.com/gpu, operator: Exists, effect: NoSchedule}
+      containers:
+      - name: vllm
+        image: vllm/vllm-openai:v0.32.0
+        args: ["--model", "Qwen/Qwen3-4B-Instruct-2507", "--revision", "cdbee75f17c01a7cc42f958dc650907174af0554", "--tokenizer-revision", "cdbee75f17c01a7cc42f958dc650907174af0554", "--served-model-name", "Qwen/Qwen3-4B", "--max-model-len", "4096", "--gpu-memory-utilization", "0.85", "--enable-prefix-caching"]
+        resources:
+          requests: {cpu: 1, memory: 8Gi, nvidia.com/gpu: 1}
+          limits: {nvidia.com/gpu: 1}
+        readinessProbe: {httpGet: {path: /health, port: 8000}, periodSeconds: 5}
+        volumeMounts: [{name: shm, mountPath: /dev/shm}, {name: cache, mountPath: /root/.cache}]
+      volumes: [{name: shm, emptyDir: {medium: Memory, sizeLimit: 1Gi}}, {name: cache, hostPath: {path: /var/lib/cnels-model-cache, type: DirectoryOrCreate}}]

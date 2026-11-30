@@ -1,0 +1,9 @@
+apiVersion: v1
+kind: Pod
+metadata: {name: load-client}
+spec:
+  nodeSelector: {eks.amazonaws.com/nodegroup: cnels-cpu}
+  containers:
+  - name: client
+    image: python:3.12-alpine
+    command: [sleep, "86400"]

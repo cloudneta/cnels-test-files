@@ -1,0 +1,4 @@
+nodeSelector: {cnels.cloudneta.net/workload: gpu}
+tolerations: [{key: nvidia.com/gpu, operator: Exists, effect: NoSchedule}]
+serviceMonitor: {enabled: false}
+service: {clusterIP: None}

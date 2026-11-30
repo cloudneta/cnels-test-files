@@ -1,0 +1,39 @@
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: grafana-source}
+data:
+  lab.yaml: |
+    apiVersion: 1
+    datasources:
+    - name: Prometheus
+      uid: labprom
+      type: prometheus
+      access: proxy
+      url: http://prometheus.default.svc.cluster.local:9090
+      isDefault: true
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: grafana}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: grafana}}
+  template:
+    metadata: {labels: {app: grafana}}
+    spec:
+      nodeSelector: {eks.amazonaws.com/nodegroup: cnels-cpu}
+      containers:
+      - name: grafana
+        image: grafana/grafana:12.3.0
+        env:
+        - {name: GF_SECURITY_ADMIN_PASSWORD, valueFrom: {secretKeyRef: {name: grafana-login, key: password}}}
+        - {name: GF_AUTH_ANONYMOUS_ENABLED, value: "true"}
+        - {name: GF_AUTH_ANONYMOUS_ORG_ROLE, value: Viewer}
+        volumeMounts: [{name: ds, mountPath: /etc/grafana/provisioning/datasources}]
+        readinessProbe: {httpGet: {path: /api/health, port: 3000}, periodSeconds: 5}
+      volumes: [{name: ds, configMap: {name: grafana-source}}]
+---
+apiVersion: v1
+kind: Service
+metadata: {name: grafana}
+spec: {selector: {app: grafana}, ports: [{port: 3000}]}

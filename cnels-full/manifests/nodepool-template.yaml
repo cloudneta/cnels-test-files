@@ -1,0 +1,34 @@
+apiVersion: karpenter.k8s.aws/v1
+kind: EC2NodeClass
+metadata: {name: cnels-gpu}
+spec:
+  amiFamily: AL2023
+  amiSelectorTerms: [{id: GPU_AMI_ID}]
+  instanceProfile: INSTANCE_PROFILE
+  subnetSelectorTerms:
+  - tags: {karpenter.sh/discovery: cnels-full}
+  securityGroupSelectorTerms:
+  - tags: {karpenter.sh/discovery: cnels-full}
+  blockDeviceMappings:
+  - deviceName: /dev/xvda
+    ebs: {volumeSize: 100Gi, volumeType: gp3, deleteOnTermination: true, encrypted: true}
+  tags: {Project: CNELS, Lab: full}
+---
+apiVersion: karpenter.sh/v1
+kind: NodePool
+metadata: {name: cnels-gpu}
+spec:
+  limits: {cpu: "4", nvidia.com/gpu: "1"}
+  template:
+    metadata:
+      labels: {cnels.cloudneta.net/workload: gpu}
+    spec:
+      nodeClassRef: {group: karpenter.k8s.aws, kind: EC2NodeClass, name: cnels-gpu}
+      expireAfter: Never
+      taints:
+      - {key: nvidia.com/gpu, value: "true", effect: NoSchedule}
+      requirements:
+      - {key: node.kubernetes.io/instance-type, operator: In, values: [g6.xlarge]}
+      - {key: karpenter.sh/capacity-type, operator: In, values: [on-demand]}
+      - {key: kubernetes.io/arch, operator: In, values: [amd64]}
+  disruption: {consolidationPolicy: WhenEmpty, consolidateAfter: 30s}

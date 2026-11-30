@@ -1,0 +1,47 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: guide}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: guide}}
+  template:
+    metadata: {labels: {app: guide}}
+    spec:
+      nodeSelector: {eks.amazonaws.com/nodegroup: cnels-cpu}
+      enableServiceLinks: false
+      automountServiceAccountToken: false
+      containers:
+      - name: guide
+        image: ghcr.io/vllm-project/guidellm:v0.8.1@sha256:015b22441020e6014b4c06d89882921eb29e9b9a6f2e274b253afef4029aa081
+        command: [python, -c, "import time; time.sleep(10**8)"]
+        env: [{name: TOKENIZERS_PARALLELISM, value: "false"}, {name: OMP_NUM_THREADS, value: "1"}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: open-webui}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: open-webui}}
+  template:
+    metadata: {labels: {app: open-webui}}
+    spec:
+      nodeSelector: {eks.amazonaws.com/nodegroup: cnels-cpu}
+      enableServiceLinks: false
+      automountServiceAccountToken: false
+      containers:
+      - name: web
+        image: ghcr.io/open-webui/open-webui:v0.13.3-slim
+        env:
+        - {name: OPENAI_API_BASE_URL, value: "http://envoy-default-envoy-ai-gateway-basic-21a9f8f8.envoy-gateway-system.svc.cluster.local/v1"}
+        - {name: OPENAI_API_KEY, value: "local-lab"}
+        - {name: ENABLE_OLLAMA_API, value: "false"}
+        - {name: OFFLINE_MODE, value: "true"}
+        - {name: DEFAULT_MODEL_METADATA, value: '{"capabilities":{"builtin_tools":false}}'}
+        readinessProbe: {httpGet: {path: /health, port: 8080}, periodSeconds: 5}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: open-webui}
+spec:
+  selector: {app: open-webui}
+  ports: [{port: 8080}]

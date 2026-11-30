@@ -1,0 +1,5 @@
+nodeSelector: {cnels.cloudneta.net/workload: gpu}
+affinity: null
+gfd: {enabled: false}
+nfd: {enabled: false}
+mps: {enabled: false}

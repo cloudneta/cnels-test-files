@@ -1,0 +1,19 @@
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: inference-ingress, namespace: default}
+spec:
+  podSelector:
+    matchExpressions:
+    - {key: app, operator: In, values: [vllm, vllm-canary]}
+  policyTypes: [Ingress]
+  ingress:
+  - ports: [{protocol: TCP, port: 8000}]
+    from:
+    - namespaceSelector:
+        matchLabels: {kubernetes.io/metadata.name: envoy-gateway-system}
+      podSelector:
+        matchLabels:
+          gateway.envoyproxy.io/owning-gateway-name: envoy-ai-gateway-basic
+          gateway.envoyproxy.io/owning-gateway-namespace: default
+    - podSelector:
+        matchLabels: {app: prometheus}

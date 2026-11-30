@@ -1,0 +1,53 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: vllm-canary
+spec:
+  clusterIP: None
+  selector: {app: vllm-canary}
+  ports:
+  - {name: http, port: 8000}
+---
+apiVersion: aigateway.envoyproxy.io/v1beta1
+kind: AIGatewayRoute
+metadata:
+  name: envoy-ai-gateway-basic
+  namespace: default
+spec:
+  parentRefs:
+    - name: envoy-ai-gateway-basic
+      kind: Gateway
+      group: gateway.networking.k8s.io
+  rules:
+    - matches:
+        - headers:
+            - type: Exact
+              name: x-ai-eg-model
+              value: Qwen/Qwen3-4B
+      backendRefs:
+        - name: vllm
+          weight: 100
+---
+apiVersion: aigateway.envoyproxy.io/v1beta1
+kind: AIServiceBackend
+metadata:
+  name: vllm-canary
+  namespace: default
+spec:
+  schema:
+    name: OpenAI
+  backendRef:
+    name: vllm-canary
+    kind: Backend
+    group: gateway.envoyproxy.io
+---
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: Backend
+metadata:
+  name: vllm-canary
+  namespace: default
+spec:
+  endpoints:
+    - fqdn:
+        hostname: vllm-canary.default.svc.cluster.local
+        port: 8000
