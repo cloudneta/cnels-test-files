@@ -19,6 +19,7 @@ import shutil
 import signal
 import subprocess as sp
 import sys
+import tarfile
 import tempfile
 import time
 from urllib.parse import urlencode
@@ -360,10 +361,11 @@ def choose_panels(prom):
         ("GPU memory used (GiB)","suffix: GiB",gpu_expr("DCGM_FI_DEV_FB_USED_BYTES","DCGM_FI_DEV_FB_USED"," / 1024^3"," / 1024")),
         ("Generated tokens/s","suffix: tok/s","sum(rate(vllm:generation_tokens_total[1m]))"),
         ("Server TTFT p95","ms",percentile("vllm:time_to_first_token_seconds"))]
-    if present("vllm:request_time_per_output_token_seconds_bucket"):
-        panels.append(("Server per-request TPOT p95","ms",percentile("vllm:request_time_per_output_token_seconds")))
-    elif present("vllm:inter_token_latency_seconds_bucket"):
-        panels.append(("Server inter-token latency p95","ms",percentile("vllm:inter_token_latency_seconds")))
+    # Server-side ITL p95 is distinct from GuideLLM's client-side average ITL.
+    if present("vllm:inter_token_latency_seconds_bucket"):
+        panels.append(("Server ITL p95","ms",percentile("vllm:inter_token_latency_seconds")))
+    else:
+        note("vLLM ITL histogram unavailable: omitting the optional Server ITL p95 panel.")
     return panels
 
 def dashboard(panels, datasource):
@@ -437,7 +439,7 @@ def summary(report):
     if counts["successful"] < 1 or counts["errored"] != 0:
         raise RuntimeError("GuideLLM request counts: "+str(counts))
     result = {"requests":counts}
-    for key in ["time_to_first_token_ms","time_per_output_token_ms","output_tokens_per_second"]:
+    for key in ["time_to_first_token_ms","inter_token_latency_ms","time_per_output_token_ms","output_tokens_per_second"]:
         val = m[key]["successful"]["mean"]
         if not isinstance(val,(float,int)) or not math.isfinite(val) or val<=0:
             raise RuntimeError("Missing or invalid GuideLLM "+key)
@@ -469,7 +471,7 @@ def benchmarks(prom,panels):
             result = prom_request(prom,"query_range",query=expr,start=start,end=end,step="15s")
             series[title] = {"unit":unit,"promql":expr,"series":result}
         save(files/"prometheus.json",series)
-        for title in ["GPU utilization","GPU memory used (GiB)","Waiting requests","Running requests","Generated tokens/s","Server TTFT p95"]:
+        for title in ["GPU utilization","GPU memory used (GiB)","KV cache used","Waiting requests","Running requests","Generated tokens/s","Server TTFT p95"]:
             nums = [float(value) for s in series[title]["series"] for _,value in s["values"] if math.isfinite(float(value))]
             if not nums:
                 raise RuntimeError("No finite Prometheus samples: "+title)
@@ -478,6 +480,27 @@ def benchmarks(prom,panels):
         rows.append(row)
         note(f"동시 요청 {streams}개 완료 | {row['output_tokens_per_second']:.0f} tok/s")
     save(out/"comparison.json",rows)
+
+def preserve_measurements():
+    # Publish each run separately before temporary working files are cleaned up.
+    results = Path.home() / "cnels-basic-results"
+    results.mkdir(exist_ok=True)
+    rows = json.loads((out / "comparison.json").read_text())
+    stamp = datetime.datetime.now().astimezone().strftime("%Y%m%d-%H%M%S%z")
+    archive = results / (stamp + "-" + out.name + ".tar.gz")
+    with tempfile.TemporaryDirectory(dir=results) as scratch:
+        temp = Path(scratch) / archive.name
+        with tarfile.open(temp, "w:gz") as bundle:
+            bundle.add(out / "comparison.json", arcname="cnels-basic/comparison.json")
+            for row in rows:
+                group = "concurrency-" + str(row["streams"])
+                for name in ("guide.json", "prometheus.json", "summary.json"):
+                    bundle.add(out / group / name, arcname="cnels-basic/" + group + "/" + name)
+        temp.replace(archive)
+    note("측정 원본 " + str(archive))
+    comparison = results / "latest-comparison.json"
+    save(comparison, rows)
+    note("비교 결과 " + str(comparison))
 
 def main():
     cache = preflight()
@@ -514,11 +537,8 @@ def main():
                 publish_dashboard(grafana,panels)
         else:
             benchmarks(prom,panels)
-            results = Path.home() / "cnels-basic-results"
-            results.mkdir(exist_ok=True)
-            comparison = results / "latest-comparison.json"
-            save(comparison, json.loads((out / "comparison.json").read_text()))
-            note("비교 결과 " + str(comparison))
+            set_stage("Save benchmark results")
+            preserve_measurements()
 
 
 def stopped(signum, frame):
